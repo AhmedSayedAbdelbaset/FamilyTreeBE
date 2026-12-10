@@ -482,3 +482,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Deployable site produced by scripts/publish-site.ps1
+/publish/
+/scripts/backups/
+/backups/
