@@ -218,6 +218,82 @@ public class FamilyTreeServiceTests : IDisposable
             new UpdatePersonRequest("أحمد", 1, new DateOnly(1990, 1, 1), new DateOnly(1980, 1, 1)), Ct));
     }
 
+    private async Task<(PersonDto Root, List<PersonDto> Sons)> RootSonsAsync(Guid familyId)
+    {
+        var tree = await Families().GetTreeAsync(familyId, Ct);
+        var root = tree.Persons.Single(p => p.FatherId == null);
+        return (root, tree.Persons.Where(p => p.FatherId == root.Id).OrderBy(p => p.BirthOrder).ToList());
+    }
+
+    private Task<PersonDto> MoveAsync(PersonDto son, int order) =>
+        Persons().UpdateAsync(son.Id, new UpdatePersonRequest(son.Name, order, son.BirthDate, son.DeathDate), Ct);
+
+    [Fact]
+    public async Task Moving_a_son_up_shifts_his_brothers_down()
+    {
+        var (familyId, _) = await SeedAbdelbasetAsync();
+        var (_, sons) = await RootSonsAsync(familyId); // محمود 1، تقي 2، محمد 3، كامل 4
+
+        await MoveAsync(sons.Single(p => p.Name == "كامل"), 1);
+
+        var (_, after) = await RootSonsAsync(familyId);
+        Assert.Equal(["كامل", "محمود", "تقي", "محمد"], after.Select(p => p.Name));
+        Assert.Equal([1, 2, 3, 4], after.Select(p => p.BirthOrder));
+    }
+
+    [Fact]
+    public async Task Moving_a_son_down_shifts_his_brothers_up()
+    {
+        var (familyId, _) = await SeedAbdelbasetAsync();
+        var (_, sons) = await RootSonsAsync(familyId);
+
+        await MoveAsync(sons.Single(p => p.Name == "محمود"), 3);
+
+        var (_, after) = await RootSonsAsync(familyId);
+        Assert.Equal(["تقي", "محمد", "محمود", "كامل"], after.Select(p => p.Name));
+        Assert.Equal([1, 2, 3, 4], after.Select(p => p.BirthOrder));
+    }
+
+    [Fact]
+    public async Task Order_past_the_last_brother_puts_him_last()
+    {
+        var (familyId, _) = await SeedAbdelbasetAsync();
+        var (_, sons) = await RootSonsAsync(familyId);
+
+        var moved = await MoveAsync(sons.Single(p => p.Name == "تقي"), 99);
+
+        var (_, after) = await RootSonsAsync(familyId);
+        Assert.Equal(4, moved.BirthOrder);
+        Assert.Equal(["محمود", "محمد", "كامل", "تقي"], after.Select(p => p.Name));
+    }
+
+    [Fact]
+    public async Task Renaming_without_changing_order_keeps_the_brothers_as_they_are()
+    {
+        var (familyId, _) = await SeedAbdelbasetAsync();
+        var (_, sons) = await RootSonsAsync(familyId);
+        var taqi = sons.Single(p => p.Name == "تقي");
+
+        await Persons().UpdateAsync(taqi.Id, new UpdatePersonRequest("تقى", taqi.BirthOrder, null, null), Ct);
+
+        var (_, after) = await RootSonsAsync(familyId);
+        Assert.Equal(["محمود", "تقى", "محمد", "كامل"], after.Select(p => p.Name));
+        Assert.Equal([1, 2, 3, 4], after.Select(p => p.BirthOrder));
+    }
+
+    [Fact]
+    public async Task Deleting_a_son_closes_the_gap()
+    {
+        var (familyId, _) = await SeedAbdelbasetAsync();
+        var (_, sons) = await RootSonsAsync(familyId);
+
+        await Persons().DeleteAsync(sons.Single(p => p.Name == "تقي").Id, Ct);
+
+        var (_, after) = await RootSonsAsync(familyId);
+        Assert.Equal(["محمود", "محمد", "كامل"], after.Select(p => p.Name));
+        Assert.Equal([1, 2, 3], after.Select(p => p.BirthOrder));
+    }
+
     [Fact]
     public async Task Unknown_person_throws_not_found()
     {
