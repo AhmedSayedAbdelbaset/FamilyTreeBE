@@ -58,16 +58,17 @@ dotnet ef migrations add <Name> -p src/FamilyTree.Infrastructure -s src/FamilyTr
    ./scripts/publish-site.ps1 -FrontendPath ..\FamilyFE
    ```
    الناتج هيبقى في `publish/site` و `publish/familytree-site.zip`.
-2. افتح `web.config` اللي جوه الـ package، وحط connection string الداتابيز مكان `PUT_DATABASE_CONNECTION_STRING_HERE`. متعملوش commit أبدًا.
+2. الـ connection string مش موجود في الملفات خالص. بيتحط في لوحة التحكم بتاعة الاستضافة كـ environment variable اسمه `ConnectionStrings__FamilyTree`.
 3. ارفع محتوى الـ package للموقع. أول ما الـ API يشتغل في Production، بيعمل الجداول لوحده، لأن `Database:MigrateOnStartup` قيمته `true`.
 
 ### الاستضافة على MonsterASP.NET (مجاني)
 1. اعمل حساب على [monsterasp.net](https://www.monsterasp.net/ASP.NET-Freehosting/). مش محتاج كريديت كارد.
 2. اعمل موقع على دومين فرعي مجاني، زي `alshani.runasp.net`، واختار .NET 8.
-3. اعمل داتابيز MSSQL، وخد بياناتها: السيرفر واسم الداتابيز واليوزر والباسورد. الـ connection string بيبقى بالشكل ده:
-   `Server=<server>;Database=<db>;User Id=<user>;Password=<password>;TrustServerCertificate=True;MultipleActiveResultSets=true`
-4. حط الـ connection string ده في `web.config`، وارفع محتوى `familytree-site.zip` لفولدر الموقع، من الـ File Manager أو FTP.
-5. فعّل HTTPS (Let's Encrypt) من لوحة التحكم.
+3. اعمل داتابيز MSSQL. بعدين من **Databases ← الداتابيز ← Users ← Connection string** انسخ الـ **Local access**.
+4. من **Websites ← الموقع ← Scripting ← Environment variables** ضيف متغير، الـ Name بتاعه `ConnectionStrings__FamilyTree`، والـ Value هو الـ connection string اللي نسخته. دوس **Add**، وبعدها **Restart application**.
+5. من **Files** ارفع `familytree-site.zip`، ودوس **Unzip**. خلي الـ Target `/wwwroot`، وعلّم على Overwrite و Restart application pool.
+6. لو ظهر error 500، ادخل على **Logs** وافتح الـ Application Error.
+7. فعّل HTTPS (Let's Encrypt) من لوحة التحكم.
 
 ### الداتا: نقل و backup
 ```powershell
