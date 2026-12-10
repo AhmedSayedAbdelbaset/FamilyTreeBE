@@ -42,7 +42,17 @@ public class PersonService(IFamilyTreeDbContext db)
     public async Task<PersonDto> UpdateAsync(Guid id, UpdatePersonRequest request, CancellationToken ct)
     {
         var person = await db.Persons.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw NotFoundException.Person();
+        var orderChanged = person.BirthOrder != request.BirthOrder;
         person.Update(request.Name, request.BirthOrder, request.BirthDate, request.DeathDate);
+
+        // Moving a son to position N shifts his brothers so the order stays 1, 2, 3... with no ties.
+        if (orderChanged && person.FatherId is { } fatherId)
+        {
+            var brothers = await OrderedSonsAsync(fatherId, except: person.Id, ct);
+            brothers.Insert(Math.Min(request.BirthOrder, brothers.Count + 1) - 1, person);
+            Renumber(brothers);
+        }
+
         await db.SaveChangesAsync(ct);
         return person.ToDto();
     }
@@ -55,6 +65,17 @@ public class PersonService(IFamilyTreeDbContext db)
             throw new DomainException("مينفعش تمسح شخص ليه أولاد. امسح أولاده الأول.");
 
         db.Persons.Remove(person);
+        Renumber(await OrderedSonsAsync(person.FatherId.Value, except: person.Id, ct)); // close the gap
         await db.SaveChangesAsync(ct);
+    }
+
+    private Task<List<Person>> OrderedSonsAsync(Guid fatherId, Guid except, CancellationToken ct) =>
+        db.Persons.Where(p => p.FatherId == fatherId && p.Id != except)
+            .OrderBy(p => p.BirthOrder).ThenBy(p => p.CreatedAt)
+            .ToListAsync(ct);
+
+    private static void Renumber(List<Person> sons)
+    {
+        for (var i = 0; i < sons.Count; i++) sons[i].SetBirthOrder(i + 1);
     }
 }

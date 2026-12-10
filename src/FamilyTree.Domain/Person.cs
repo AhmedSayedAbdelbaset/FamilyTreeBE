@@ -55,6 +55,13 @@ public class Person
         DeathDate = deathDate;
     }
 
+    /// <summary>Used when brothers are renumbered after one of them moves or is removed.</summary>
+    public void SetBirthOrder(int birthOrder)
+    {
+        if (birthOrder < 1) throw new DomainException("ترتيب الابن بين إخواته لازم يكون 1 أو أكثر.");
+        BirthOrder = birthOrder;
+    }
+
     /// <summary>Attaches a new ancestor above the current root.</summary>
     public void AttachToFather(Person father)
     {
