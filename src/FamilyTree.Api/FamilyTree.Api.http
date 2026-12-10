@@ -1,6 +1,18 @@
-@FamilyTree.Api_HostAddress = http://localhost:5175
+@api = http://localhost:5175/api
 
-GET {{FamilyTree.Api_HostAddress}}/swagger/v1/swagger.json
-Accept: application/json
+### Identify by four-part name
+POST {{api}}/identify
+Content-Type: application/json
 
-###
+{
+  "firstName": "أحمد",
+  "fatherName": "سيد",
+  "grandfatherName": "محمود",
+  "greatGrandfatherName": "عبد الباسط",
+  "familyName": "خلف",
+  "location": null,
+  "familyId": null
+}
+
+### Search families
+GET {{api}}/families?name=خلف
