@@ -45,6 +45,46 @@ dotnet test
 | PUT | `/api/persons/{id}` | تعديل شخص |
 | DELETE | `/api/persons/{id}` | حذف شخص (لازم ميكونش ليه أولاد) |
 
+## الحسابات وتسجيل الدخول (المرحلة 2 - تاسك 1)
+- الحسابات مبنية على ASP.NET Core Identity، ومعاها JWT.
+- الـ **access token** صلاحيته 15 دقيقة، وبيتبعت في الـ header بالشكل ده: `Authorization: Bearer ...`.
+- الـ **refresh token** صلاحيته 30 يوم. متخزن في cookie اسمه `ft_refresh`، والـ cookie ده `httpOnly` ومتقفل على `/api/auth` بس. بيتغيّر مع كل refresh، ولو توكن قديم اتبعت تاني، كل جلسات اليوزر بتتقفل.
+- لازم اليوزر يأكد إيميله قبل أول دخول.
+- الحساب بيتقفل 10 دقايق بعد 5 محاولات دخول غلط.
+- الـ endpoints بتاعة `/api/auth` عليها rate limit: 20 طلب في الدقيقة لكل IP.
+- **الإيميلات في التطوير** مش بتتبعت فعلًا. بتتكتب في الـ log بتاع الـ API، ومنها تاخد لينك التأكيد أو لينك تغيير الباسورد.
+
+| Method | Path | الوظيفة |
+|---|---|---|
+| GET | `/api/auth/providers` | هل Google مفعّل (`googleClientId`) |
+| POST | `/api/auth/register` | حساب جديد، ويبعت إيميل تأكيد |
+| POST | `/api/auth/confirm-email` | تأكيد الإيميل، وبعدها يسجّل دخول على طول |
+| POST | `/api/auth/resend-confirmation` | يبعت لينك تأكيد جديد |
+| POST | `/api/auth/login` | دخول بالإيميل والباسورد |
+| POST | `/api/auth/google` | دخول بالـ ID token اللي جاي من Google |
+| POST | `/api/auth/refresh` | access token جديد من الـ cookie |
+| POST | `/api/auth/logout` | خروج، ويلغي الـ refresh token |
+| POST | `/api/auth/forgot-password` | يبعت لينك تغيير الباسورد |
+| POST | `/api/auth/reset-password` | باسورد جديد من اللينك |
+| GET | `/api/auth/me` | بيانات اليوزر الحالي (محتاج token) |
+
+### الإعدادات
+| المفتاح | ملاحظة |
+|---|---|
+| `Jwt:Key` | 32 حرف على الأقل. فيه مفتاح للتطوير بس في `appsettings.Development.json`، وفي الـ production لازم يتحط من environment variable أو secret |
+| `App:FrontendUrl` | بيتبني منه اللينكات اللي في الإيميلات (`http://localhost:4300`) |
+| `Google:ClientId` | لو فاضي، الدخول بـ Google بيتقفل وزراره بيختفي من الفرونت |
+
+### إزاي تفعّل الدخول بـ Google
+1. ادخل على [Google Cloud Console](https://console.cloud.google.com/)، واعمل project جديد.
+2. من **APIs & Services ← OAuth consent screen** اختار External، واكتب اسم التطبيق وإيميلك.
+3. من **APIs & Services ← Credentials ← Create credentials ← OAuth client ID** اختار **Web application**.
+4. في **Authorized JavaScript origins** ضيف `http://localhost:4300`، ومش محتاج redirect URI.
+5. انسخ الـ Client ID وحطه في `Google:ClientId`. أحسن تحطه بـ user-secrets:
+   ```powershell
+   dotnet user-secrets set "Google:ClientId" "<client-id>" --project src/FamilyTree.Api
+   ```
+
 ## Migration جديد
 ```powershell
 dotnet ef migrations add <Name> -p src/FamilyTree.Infrastructure -s src/FamilyTree.Api -o Persistence/Migrations
