@@ -1,0 +1,69 @@
+using FamilyTree.Application.Abstractions;
+using FamilyTree.Application.Contracts;
+using FamilyTree.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace FamilyTree.Application.Services;
+
+public class FamilyService(IFamilyTreeDbContext db)
+{
+    public async Task<IReadOnlyList<FamilyDto>> SearchAsync(string? name, CancellationToken ct)
+    {
+        var normalized = NameNormalizer.Normalize(name);
+        var query = db.Families.AsNoTracking();
+        if (normalized.Length > 0) query = query.Where(f => f.NormalizedName == normalized);
+        return await query.OrderBy(f => f.Name).ThenBy(f => f.Location).SelectDto().Take(50).ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Creates a family and the paternal chain of the person who registers it.
+    /// <paramref name="request"/>.Lineage goes from the oldest ancestor (the family root) down to the person.
+    /// </summary>
+    public async Task<CreateFamilyResult> CreateAsync(CreateFamilyRequest request, CancellationToken ct)
+    {
+        if (request.Lineage is not { Count: > 0 })
+            throw new DomainException("لازم تكتب اسمك واسم أبوك وجدك.");
+
+        var family = Family.Create(request.Name, request.Location);
+
+        var exists = await db.Families.AnyAsync(
+            f => f.NormalizedName == family.NormalizedName && f.NormalizedLocation == family.NormalizedLocation, ct);
+        if (exists) throw new DomainException($"عائلة {family.Name} في {family.Location} موجودة بالفعل.");
+
+        var current = Person.CreateRoot(family.Id, request.Lineage[0]);
+        family.Members.Add(current);
+        foreach (var name in request.Lineage.Skip(1))
+        {
+            current = Person.CreateSon(current, name, birthOrder: 1);
+            family.Members.Add(current);
+        }
+
+        db.Families.Add(family);
+        await db.SaveChangesAsync(ct);
+
+        return new CreateFamilyResult(await db.GetDtoAsync(family.Id, ct), current.Id);
+    }
+
+    public async Task<FamilyTreeDto> GetTreeAsync(Guid familyId, CancellationToken ct)
+    {
+        var family = await db.GetDtoAsync(familyId, ct);
+        var persons = await db.Persons.AsNoTracking()
+            .Where(p => p.FamilyId == familyId)
+            .OrderBy(p => p.BirthOrder).ThenBy(p => p.CreatedAt)
+            .ToListAsync(ct);
+        return new FamilyTreeDto(family, persons.Select(p => p.ToDto()).ToList());
+    }
+
+    /// <summary>Adds an ancestor above the current root; he becomes the new root.</summary>
+    public async Task<PersonDto> AddRootFatherAsync(Guid familyId, AddRootFatherRequest request, CancellationToken ct)
+    {
+        var root = await db.Persons.FirstOrDefaultAsync(p => p.FamilyId == familyId && p.FatherId == null, ct)
+                   ?? throw NotFoundException.Family();
+
+        var newRoot = Person.CreateRoot(familyId, request.Name);
+        db.Persons.Add(newRoot);
+        root.AttachToFather(newRoot);
+        await db.SaveChangesAsync(ct);
+        return newRoot.ToDto();
+    }
+}

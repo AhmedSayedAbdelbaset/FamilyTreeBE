@@ -1,0 +1,13 @@
+using FamilyTree.Application.Services;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace FamilyTree.Application;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddApplication(this IServiceCollection services) =>
+        services
+            .AddScoped<FamilyService>()
+            .AddScoped<PersonService>()
+            .AddScoped<IdentificationService>();
+}
