@@ -10,7 +10,7 @@ namespace FamilyTree.Application.Access;
 /// The owner names branch managers. Each has his own code, which works on the branches he
 /// was given: his own by default, and e.g. his father's or grandfather's if the owner adds them.
 /// </summary>
-public class ManagerService(IFamilyTreeDbContext db, EditorGuard guard, AccessService access)
+public class ManagerService(IFamilyTreeDbContext db, EditorGuard guard, AccessService access, AuditTrail audit)
 {
     public async Task<IReadOnlyList<BranchManagerDto>> ListAsync(Guid familyId, CancellationToken ct)
     {
@@ -36,9 +36,12 @@ public class ManagerService(IFamilyTreeDbContext db, EditorGuard guard, AccessSe
         var manager = BranchManager.Create(familyId, request.PersonId, request.Email, SecretCodes.Hash(code),
             request.BranchHeadIds ?? []);
         db.BranchManagers.Add(manager);
+        var dto = ToDto(manager, nodes);
+        audit.Write(familyId, "صاحب الشجرة", "AddManager",
+            $"خلّى {dto.FullName} مدير فرع على: {string.Join("، ", dto.Branches.Select(b => "فرع " + b.FullName))}", manager.PersonId);
         await db.SaveChangesAsync(ct);
 
-        return new ManagerCodeResult(ToDto(manager, nodes), code);
+        return new ManagerCodeResult(dto, code);
     }
 
     /// <summary>Which branches he manages. Empty = only his own.</summary>
@@ -49,8 +52,11 @@ public class ManagerService(IFamilyTreeDbContext db, EditorGuard guard, AccessSe
         EnsureInFamily(request.BranchHeadIds, nodes);
         var manager = await FindAsync(familyId, managerId, ct);
         manager.SetBranches(request.BranchHeadIds);
+        var dto = ToDto(manager, nodes);
+        audit.Write(familyId, "صاحب الشجرة", "SetBranches",
+            $"غيّر فروع {dto.FullName}: {string.Join("، ", dto.Branches.Select(b => "فرع " + b.FullName))}", manager.PersonId);
         await db.SaveChangesAsync(ct);
-        return ToDto(manager, nodes);
+        return dto;
     }
 
     /// <summary>Gives the manager a new random code; the old one stops working right away.</summary>
@@ -61,9 +67,11 @@ public class ManagerService(IFamilyTreeDbContext db, EditorGuard guard, AccessSe
         var code = SecretCodes.Generate();
         await access.EnsureUnusedAsync(familyId, code, ct);
         manager.SetCode(SecretCodes.Hash(code));
+        var dto = ToDto(manager, await db.NodesAsync(familyId, ct, includeDeleted: true));
+        audit.Write(familyId, "صاحب الشجرة", "ResetManagerCode", $"عمل كود جديد لمدير الفرع {dto.FullName}", manager.PersonId);
         await db.SaveChangesAsync(ct);
 
-        return new ManagerCodeResult(ToDto(manager, await db.NodesAsync(familyId, ct, includeDeleted: true)), code);
+        return new ManagerCodeResult(dto, code);
     }
 
     public async Task<BranchManagerDto> ChangeEmailAsync(Guid familyId, Guid managerId, ChangeEmailRequest request, CancellationToken ct)
@@ -71,6 +79,7 @@ public class ManagerService(IFamilyTreeDbContext db, EditorGuard guard, AccessSe
         await guard.RequireOwnerAsync(familyId, ct);
         var manager = await FindAsync(familyId, managerId, ct);
         manager.SetEmail(request.Email);
+        audit.Write(familyId, "صاحب الشجرة", "ChangeManagerEmail", "غيّر إيميل مدير فرع", manager.PersonId);
         await db.SaveChangesAsync(ct);
         return ToDto(manager, await db.NodesAsync(familyId, ct, includeDeleted: true));
     }
@@ -80,6 +89,8 @@ public class ManagerService(IFamilyTreeDbContext db, EditorGuard guard, AccessSe
         await guard.RequireOwnerAsync(familyId, ct);
         var manager = await FindAsync(familyId, managerId, ct);
         manager.Remove();
+        var name = Lineage.FullName(manager.PersonId, await db.NodesAsync(familyId, ct, includeDeleted: true));
+        audit.Write(familyId, "صاحب الشجرة", "RemoveManager", $"شال {name} من إدارة الفروع", manager.PersonId);
         await db.SaveChangesAsync(ct);
     }
 

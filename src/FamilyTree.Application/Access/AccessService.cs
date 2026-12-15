@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace FamilyTree.Application.Access;
 
 /// <summary>Turns a secret code or a member's four-part name into an <see cref="AccessGrant"/>.</summary>
-public class AccessService(IFamilyTreeDbContext db, IdentificationService identification, EditorGuard guard, ICurrentAccess access)
+public class AccessService(IFamilyTreeDbContext db, IdentificationService identification, EditorGuard guard, ICurrentAccess access, AuditTrail audit)
 {
     /// <summary>The caller's grant for this family if it still works (a changed code ends it), otherwise null.</summary>
     public async Task<AccessGrant?> CurrentAsync(Guid familyId, CancellationToken ct)
@@ -80,12 +80,14 @@ public class AccessService(IFamilyTreeDbContext db, IdentificationService identi
         {
             var family = await db.Families.FirstAsync(f => f.Id == familyId, ct);
             family.SetOwnerCode(SecretCodes.Hash(code));
+            audit.Write(familyId, actor.Name, "ChangeCode", "غيّر الكود السري للشجرة");
             await db.SaveChangesAsync(ct);
             return new ChangeCodeResult(code, actor.Grant with { Stamp = family.OwnerCodeStamp });
         }
 
         var manager = await db.BranchManagers.FirstAsync(m => m.Id == actor.Grant.ManagerId, ct);
         manager.SetCode(SecretCodes.Hash(code));
+        audit.Write(familyId, actor.Name, "ChangeCode", "غيّر الكود السري بتاعه", manager.PersonId);
         await db.SaveChangesAsync(ct);
         return new ChangeCodeResult(code, actor.Grant with { Stamp = manager.CodeStamp });
     }
