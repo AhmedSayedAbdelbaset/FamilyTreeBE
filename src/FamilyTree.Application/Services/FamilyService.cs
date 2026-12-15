@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FamilyTree.Application.Services;
 
-public class FamilyService(IFamilyTreeDbContext db, ICurrentAccess access, EditorGuard guard)
+public class FamilyService(IFamilyTreeDbContext db, ICurrentAccess access, EditorGuard guard, AuditTrail audit)
 {
     public async Task<IReadOnlyList<FamilyDto>> SearchAsync(string? name, CancellationToken ct)
     {
@@ -42,6 +42,8 @@ public class FamilyService(IFamilyTreeDbContext db, ICurrentAccess access, Edito
         }
 
         db.Families.Add(family);
+        audit.Write(family.Id, "صاحب الشجرة", "CreateTree",
+            $"عمل شجرة عائلة {family.Name} ({family.Location}) وبدأها بـ {string.Join(" ← ", request.Lineage)}", current.Id);
         await db.SaveChangesAsync(ct);
 
         var grant = new AccessGrant(family.Id, AccessRole.Owner, family.OwnerCodeStamp, current.Id, null, "صاحب الشجرة");
@@ -62,13 +64,14 @@ public class FamilyService(IFamilyTreeDbContext db, ICurrentAccess access, Edito
     /// <summary>Adds an ancestor above the current root; he becomes the new root. Owner only.</summary>
     public async Task<PersonDto> AddRootFatherAsync(Guid familyId, AddRootFatherRequest request, CancellationToken ct)
     {
-        await guard.RequireOwnerAsync(familyId, ct);
+        var actor = await guard.RequireOwnerAsync(familyId, ct);
         var root = await db.Persons.FirstOrDefaultAsync(p => p.FamilyId == familyId && p.FatherId == null, ct)
                    ?? throw NotFoundException.Family();
 
         var newRoot = Person.CreateRoot(familyId, request.Name);
         db.Persons.Add(newRoot);
         root.AttachToFather(newRoot);
+        audit.Write(familyId, actor.Name, "AddRootFather", $"أضاف {newRoot.Name} أبو {root.Name} في أول الشجرة", newRoot.Id);
         await db.SaveChangesAsync(ct);
         return newRoot.ToDto();
     }
@@ -82,9 +85,10 @@ public class FamilyService(IFamilyTreeDbContext db, ICurrentAccess access, Edito
 
     public async Task<OwnerSettingsDto> ChangeOwnerEmailAsync(Guid familyId, ChangeEmailRequest request, CancellationToken ct)
     {
-        await guard.RequireOwnerAsync(familyId, ct);
+        var actor = await guard.RequireOwnerAsync(familyId, ct);
         var family = await db.Families.FirstAsync(f => f.Id == familyId, ct);
         family.SetOwnerEmail(request.Email);
+        audit.Write(familyId, actor.Name, "ChangeEmail", "غيّر إيميل الإشعارات");
         await db.SaveChangesAsync(ct);
         return new OwnerSettingsDto(family.OwnerEmail);
     }

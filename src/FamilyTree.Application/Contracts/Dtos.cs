@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using FamilyTree.Application.Access;
+using FamilyTree.Domain;
 
 namespace FamilyTree.Application.Contracts;
 
@@ -74,6 +75,51 @@ public record SetBranchesRequest(IReadOnlyList<Guid> BranchHeadIds);
 
 /// <summary><paramref name="Code"/> is shown to the owner once, to pass on to the manager.</summary>
 public record ManagerCodeResult(BranchManagerDto Manager, string Code);
+
+public record AuditEntryDto(Guid Id, DateTime At, string Actor, string? ActorPhone, string Action, string Summary, Guid? PersonId);
+
+/// <summary>
+/// A request from someone without a code. <paramref name="RequesterName"/> is only used for visitors:
+/// a member's name comes from his access. <paramref name="ClaimsFamilyMember"/>: a visitor who says he
+/// is from the family but isn't in the tree yet.
+/// </summary>
+public record CreateChangeRequest(
+    ChangeRequestType Type,
+    Guid TargetPersonId,
+    string RequesterPhone,
+    string? RequesterName = null,
+    bool ClaimsFamilyMember = false,
+    IReadOnlyList<string>? Names = null,
+    string? Name = null,
+    int? BirthOrder = null,
+    DateOnly? BirthDate = null,
+    DateOnly? DeathDate = null,
+    string? Phone = null,
+    string? Note = null);
+
+public record DecideRequest(string? Note);
+
+public record ChangeRequestDto(
+    Guid Id,
+    ChangeRequestType Type,
+    ChangeRequestStatus Status,
+    Guid TargetPersonId,
+    string TargetFullName,
+    IReadOnlyList<string> Names,
+    int? BirthOrder,
+    DateOnly? BirthDate,
+    DateOnly? DeathDate,
+    string? Phone,
+    string? Note,
+    string RequesterName,
+    string RequesterPhone,
+    bool IsFamilyMember,
+    bool RequesterInTree,
+    DateTime CreatedAt,
+    DateTime? DecidedAt,
+    string? DecidedBy,
+    string? DecisionNote,
+    PersonDto? Current);
 
 public record PersonVersionDto(
     Guid Id,
