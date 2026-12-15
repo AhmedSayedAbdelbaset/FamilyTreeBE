@@ -5,6 +5,10 @@ namespace FamilyTree.Application.Services;
 
 internal static class Mapping
 {
-    public static PersonDto ToDto(this Person p) =>
-        new(p.Id, p.FatherId, p.Name, p.BirthOrder, p.BirthDate, p.DeathDate);
+    /// <param name="withPhone">Phones are for family members only.</param>
+    public static PersonDto ToDto(this Person p, bool withPhone = true) =>
+        new(p.Id, p.FatherId, p.Name, p.BirthOrder, p.BirthDate, p.DeathDate, withPhone ? p.Phone : null);
+
+    public static PersonVersionDto ToDto(this PersonVersion v) =>
+        new(v.Id, v.Name, v.BirthOrder, v.BirthDate, v.DeathDate, v.Phone, v.ChangedAt, v.ChangedBy);
 }

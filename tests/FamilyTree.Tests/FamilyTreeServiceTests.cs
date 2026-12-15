@@ -1,4 +1,5 @@
 using FamilyTree.Application.Abstractions;
+using FamilyTree.Application.Access;
 using FamilyTree.Application.Contracts;
 using FamilyTree.Application.Services;
 using FamilyTree.Domain;
@@ -13,8 +14,11 @@ public class FamilyTreeServiceTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private FamilyService Families() => new(_db.NewContext());
-    private PersonService Persons() => new(_db.NewContext());
+    /// <summary>Who the services think is calling. Seeding makes the test the owner.</summary>
+    private readonly FakeAccess _access = new();
+
+    private FamilyService Families() => _db.Families(_access);
+    private PersonService Persons() => _db.Persons(_access);
     private IdentificationService Identification() => new(_db.NewContext());
 
     /// <summary>
@@ -27,7 +31,8 @@ public class FamilyTreeServiceTests : IDisposable
     private async Task<(Guid FamilyId, Guid AhmedId)> SeedAbdelbasetAsync(string location = "سوهاج")
     {
         var created = await Families().CreateAsync(
-            new CreateFamilyRequest("خلف", location, ["عبد الباسط", "محمود", "سيد", "أحمد"]), Ct);
+            new CreateFamilyRequest("خلف", location, ["عبد الباسط", "محمود", "سيد", "أحمد"], "owner@example.com"), Ct);
+        _access.Grant = created.Grant;
 
         await using var db = _db.NewContext();
         var root = await db.Persons.SingleAsync(p => p.FamilyId == created.Family.Id && p.FatherId == null);
@@ -79,7 +84,7 @@ public class FamilyTreeServiceTests : IDisposable
         await SeedAbdelbasetAsync();
 
         await Assert.ThrowsAsync<DomainException>(() => Families().CreateAsync(
-            new CreateFamilyRequest("خلف", "سوهاج", ["علي"]), Ct));
+            new CreateFamilyRequest("خلف", "سوهاج", ["علي"], "other@example.com"), Ct));
     }
 
     [Fact]

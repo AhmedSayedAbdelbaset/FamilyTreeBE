@@ -1,3 +1,5 @@
+using FamilyTree.Application.Access;
+using FamilyTree.Application.Services;
 using FamilyTree.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -20,5 +22,29 @@ public sealed class TestDb : IDisposable
     public FamilyTreeDbContext NewContext() =>
         new(new DbContextOptionsBuilder<FamilyTreeDbContext>().UseSqlite(_connection).Options);
 
+    public FamilyService Families(ICurrentAccess access)
+    {
+        var db = NewContext();
+        return new FamilyService(db, access, new EditorGuard(db, access));
+    }
+
+    public PersonService Persons(ICurrentAccess access)
+    {
+        var db = NewContext();
+        return new PersonService(db, new EditorGuard(db, access));
+    }
+
+    public AccessService Access(ICurrentAccess access)
+    {
+        var db = NewContext();
+        return new AccessService(db, new IdentificationService(db), new EditorGuard(db, access), access);
+    }
+
     public void Dispose() => _connection.Dispose();
+}
+
+/// <summary>Lets a test say who is calling: a visitor (null), a member, the owner...</summary>
+public sealed class FakeAccess : ICurrentAccess
+{
+    public AccessGrant? Grant { get; set; }
 }

@@ -1,8 +1,11 @@
 using System.Text.Json.Serialization;
+using FamilyTree.Api.Access;
 using FamilyTree.Api.Infrastructure;
 using FamilyTree.Application;
+using FamilyTree.Application.Access;
 using FamilyTree.Infrastructure;
 using FamilyTree.Infrastructure.Persistence;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 const string FrontendCorsPolicy = "Frontend";
@@ -12,6 +15,19 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration);
+
+// Access tokens are signed with Data Protection keys. Keeping the keys on disk means
+// people don't have to enter their code again after every app restart.
+var keysPath = builder.Configuration["DataProtection:KeysPath"]
+               ?? Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys");
+builder.Services.AddDataProtection()
+    .SetApplicationName("FamilyTree")
+    .PersistKeysToFileSystem(Directory.CreateDirectory(keysPath));
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<AccessTokens>();
+builder.Services.AddScoped<ICurrentAccess, HttpCurrentAccess>();
+builder.Services.AddAppRateLimits(builder.Configuration);
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -46,6 +62,7 @@ if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Databas
 
 app.UseHttpsRedirection();
 app.UseCors(FrontendCorsPolicy);
+app.UseRateLimiter();
 
 // In the hosted single-site setup the Angular build lives in wwwroot.
 app.UseDefaultFiles();

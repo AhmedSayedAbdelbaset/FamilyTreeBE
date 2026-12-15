@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using FamilyTree.Application.Access;
 
 namespace FamilyTree.Application.Contracts;
 
@@ -10,7 +11,8 @@ public record PersonDto(
     string Name,
     int BirthOrder,
     DateOnly? BirthDate,
-    DateOnly? DeathDate);
+    DateOnly? DeathDate,
+    string? Phone);
 
 /// <summary>The whole family as a flat list; the client builds the tree from FatherId.</summary>
 public record FamilyTreeDto(FamilyDto Family, IReadOnlyList<PersonDto> Persons);
@@ -18,13 +20,56 @@ public record FamilyTreeDto(FamilyDto Family, IReadOnlyList<PersonDto> Persons);
 /// <summary>A person shown to the user for confirmation, with his name chain ("أحمد سيد محمود عبد الباسط").</summary>
 public record PersonMatchDto(Guid Id, string FullName);
 
-public record CreateFamilyRequest(string Name, string Location, IReadOnlyList<string> Lineage);
+public record CreateFamilyRequest(string Name, string Location, IReadOnlyList<string> Lineage, string OwnerEmail);
 
-public record CreateFamilyResult(FamilyDto Family, Guid PersonId);
+/// <summary><paramref name="Code"/> is shown to the creator once; only its hash is stored.</summary>
+public record CreateFamilyResult(FamilyDto Family, Guid PersonId, string Code, AccessGrant Grant);
 
-public record AddSonRequest(Guid FatherId, string Name, int? BirthOrder, DateOnly? BirthDate, DateOnly? DeathDate);
+public record AddSonRequest(Guid FatherId, string Name, int? BirthOrder, DateOnly? BirthDate, DateOnly? DeathDate,
+    string? Phone = null);
 
-public record UpdatePersonRequest(string Name, int BirthOrder, DateOnly? BirthDate, DateOnly? DeathDate);
+public record UpdatePersonRequest(string Name, int BirthOrder, DateOnly? BirthDate, DateOnly? DeathDate,
+    string? Phone = null);
+
+public record UnlockRequest(string Code);
+
+public record MemberAccessRequest(
+    string FirstName,
+    string FatherName,
+    string GrandfatherName,
+    string GreatGrandfatherName,
+    Guid? PersonId = null);
+
+/// <summary>
+/// Found + Grant: he is in the tree. Found without Grant: several people share the name, pick one from Persons.
+/// PartialMatch / NoMatch: not in the tree yet.
+/// </summary>
+public record MemberAccessResult(
+    IdentifyStatus Status,
+    IReadOnlyList<PersonMatchDto> Persons,
+    IReadOnlyList<string> MissingNames,
+    AccessGrant? Grant);
+
+/// <summary>Empty <paramref name="NewCode"/> = generate a random one.</summary>
+public record ChangeCodeRequest(string? NewCode);
+
+public record ChangeCodeResult(string Code, AccessGrant Grant);
+
+public record ChangeEmailRequest(string Email);
+
+public record OwnerSettingsDto(string? OwnerEmail);
+
+public record DeletedPersonDto(Guid Id, Guid? FatherId, string FullName, DateTime? DeletedAt, string? DeletedBy, bool CanRestore);
+
+public record PersonVersionDto(
+    Guid Id,
+    string Name,
+    int BirthOrder,
+    DateOnly? BirthDate,
+    DateOnly? DeathDate,
+    string? Phone,
+    DateTime ChangedAt,
+    string ChangedBy);
 
 public record AddRootFatherRequest(string Name);
 
