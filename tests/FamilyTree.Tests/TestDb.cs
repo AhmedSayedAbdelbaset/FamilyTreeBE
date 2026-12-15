@@ -22,6 +22,9 @@ public sealed class TestDb : IDisposable
     public FamilyTreeDbContext NewContext() =>
         new(new DbContextOptionsBuilder<FamilyTreeDbContext>().UseSqlite(_connection).Options);
 
+    /// <summary>Alias of <see cref="NewContext"/> for reading rows in assertions.</summary>
+    public FamilyTreeDbContext NodesContext() => NewContext();
+
     public FamilyService Families(ICurrentAccess access)
     {
         var db = NewContext();
@@ -38,6 +41,13 @@ public sealed class TestDb : IDisposable
     {
         var db = NewContext();
         return new AccessService(db, new IdentificationService(db), new EditorGuard(db, access), access);
+    }
+
+    public ManagerService Managers(ICurrentAccess access)
+    {
+        var db = NewContext();
+        var guard = new EditorGuard(db, access);
+        return new ManagerService(db, guard, new AccessService(db, new IdentificationService(db), guard, access));
     }
 
     public void Dispose() => _connection.Dispose();

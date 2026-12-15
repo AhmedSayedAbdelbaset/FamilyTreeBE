@@ -61,6 +61,20 @@ public record OwnerSettingsDto(string? OwnerEmail);
 
 public record DeletedPersonDto(Guid Id, Guid? FatherId, string FullName, DateTime? DeletedAt, string? DeletedBy, bool CanRestore);
 
+/// <summary>A branch: its head and his full name.</summary>
+public record BranchDto(Guid HeadId, string FullName);
+
+public record BranchManagerDto(Guid Id, Guid PersonId, string FullName, string Email, DateTime CreatedAt,
+    IReadOnlyList<BranchDto> Branches);
+
+/// <param name="BranchHeadIds">Heads of the branches he manages (his own, his father's...). Empty = his own branch.</param>
+public record AddManagerRequest(Guid PersonId, string Email, IReadOnlyList<Guid>? BranchHeadIds = null);
+
+public record SetBranchesRequest(IReadOnlyList<Guid> BranchHeadIds);
+
+/// <summary><paramref name="Code"/> is shown to the owner once, to pass on to the manager.</summary>
+public record ManagerCodeResult(BranchManagerDto Manager, string Code);
+
 public record PersonVersionDto(
     Guid Id,
     string Name,

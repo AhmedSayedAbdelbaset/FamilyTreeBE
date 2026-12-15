@@ -22,6 +22,46 @@ namespace FamilyTree.Infrastructure.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("FamilyTree.Domain.BranchManager", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("CodeStamp")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("RemovedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PersonId");
+
+                    b.HasIndex("FamilyId", "PersonId");
+
+                    b.ToTable("BranchManagers", (string)null);
+                });
+
             modelBuilder.Entity("FamilyTree.Domain.Family", b =>
                 {
                     b.Property<Guid>("Id")
@@ -68,6 +108,27 @@ namespace FamilyTree.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Families", (string)null);
+                });
+
+            modelBuilder.Entity("FamilyTree.Domain.ManagedBranch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("HeadPersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ManagerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HeadPersonId");
+
+                    b.HasIndex("ManagerId", "HeadPersonId")
+                        .IsUnique();
+
+                    b.ToTable("ManagedBranches", (string)null);
                 });
 
             modelBuilder.Entity("FamilyTree.Domain.Person", b =>
@@ -169,6 +230,36 @@ namespace FamilyTree.Infrastructure.Persistence.Migrations
                     b.ToTable("PersonVersions", (string)null);
                 });
 
+            modelBuilder.Entity("FamilyTree.Domain.BranchManager", b =>
+                {
+                    b.HasOne("FamilyTree.Domain.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FamilyTree.Domain.Person", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FamilyTree.Domain.ManagedBranch", b =>
+                {
+                    b.HasOne("FamilyTree.Domain.Person", null)
+                        .WithMany()
+                        .HasForeignKey("HeadPersonId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("FamilyTree.Domain.BranchManager", null)
+                        .WithMany("Branches")
+                        .HasForeignKey("ManagerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FamilyTree.Domain.Person", b =>
                 {
                     b.HasOne("FamilyTree.Domain.Family", "Family")
@@ -194,6 +285,11 @@ namespace FamilyTree.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PersonId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("FamilyTree.Domain.BranchManager", b =>
+                {
+                    b.Navigation("Branches");
                 });
 
             modelBuilder.Entity("FamilyTree.Domain.Family", b =>

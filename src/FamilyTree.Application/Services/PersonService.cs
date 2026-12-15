@@ -40,6 +40,8 @@ public class PersonService(IFamilyTreeDbContext db, EditorGuard guard)
     {
         var person = await FindAsync(id, ct);
         var actor = await guard.RequireEditorAsync(person.FamilyId, person.Id, ct);
+        if (!actor.IsOwner && (person.Id == actor.Grant.PersonId || (await guard.BranchHeadsAsync(actor.Grant, ct)).Contains(person.Id)))
+            throw new DomainException("مينفعش تحذف نفسك أو رأس فرع إنت مسؤول عنه.");
         await DeleteCoreAsync(person, actor.Name, ct);
         await db.SaveChangesAsync(ct);
     }
@@ -64,8 +66,10 @@ public class PersonService(IFamilyTreeDbContext db, EditorGuard guard)
 
     public async Task<IReadOnlyList<DeletedPersonDto>> GetDeletedAsync(Guid familyId, CancellationToken ct)
     {
-        await guard.RequireEditorAsync(familyId, null, ct);
+        var actor = await guard.RequireEditorAsync(familyId, null, ct);
         var nodes = await db.NodesAsync(familyId, ct, includeDeleted: true);
+        var heads = await guard.BranchHeadsAsync(actor.Grant, ct);
+        bool Visible(Person p) => actor.IsOwner || heads.Any(h => Lineage.IsSelfOrDescendantOf(p.Id, h, nodes));
         var alive = (await db.Persons.Where(p => p.FamilyId == familyId).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
 
         var deleted = await db.Persons.IgnoreQueryFilters().AsNoTracking()
@@ -73,7 +77,7 @@ public class PersonService(IFamilyTreeDbContext db, EditorGuard guard)
             .OrderByDescending(p => p.DeletedAt)
             .ToListAsync(ct);
 
-        return deleted.Select(p => new DeletedPersonDto(
+        return deleted.Where(Visible).Select(p => new DeletedPersonDto(
                 p.Id, p.FatherId, Lineage.FullName(p.Id, nodes), p.DeletedAt, p.DeletedBy,
                 CanRestore: p.FatherId is { } f && alive.Contains(f)))
             .ToList();

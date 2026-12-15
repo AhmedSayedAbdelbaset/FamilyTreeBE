@@ -1,4 +1,5 @@
 using FamilyTree.Api.Access;
+using FamilyTree.Application.Access;
 using FamilyTree.Application.Contracts;
 using FamilyTree.Application.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -7,7 +8,7 @@ namespace FamilyTree.Api.Controllers;
 
 [ApiController]
 [Route("api/families")]
-public class FamiliesController(FamilyService families, PersonService persons, AccessTokens tokens) : ControllerBase
+public class FamiliesController(FamilyService families, PersonService persons, AccessService access, AccessTokens tokens) : ControllerBase
 {
     [HttpGet]
     public Task<IReadOnlyList<FamilyDto>> Search([FromQuery] string? name, CancellationToken ct) =>
@@ -18,7 +19,8 @@ public class FamiliesController(FamilyService families, PersonService persons, A
     public async Task<ActionResult<CreateFamilyResponse>> Create(CreateFamilyRequest request, CancellationToken ct)
     {
         var result = await families.CreateAsync(request, ct);
-        var response = new CreateFamilyResponse(result.Family, result.PersonId, result.Code, AccessResponse.From(result.Grant, tokens));
+        var response = new CreateFamilyResponse(result.Family, result.PersonId, result.Code,
+            await AccessResponse.FromAsync(result.Grant, tokens, access, ct));
         return CreatedAtAction(nameof(GetTree), new { id = result.Family.Id }, response);
     }
 

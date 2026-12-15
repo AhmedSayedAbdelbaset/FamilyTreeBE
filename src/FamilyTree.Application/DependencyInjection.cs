@@ -10,6 +10,7 @@ public static class DependencyInjection
         services
             .AddScoped<EditorGuard>()
             .AddScoped<AccessService>()
+            .AddScoped<ManagerService>()
             .AddScoped<FamilyService>()
             .AddScoped<PersonService>()
             .AddScoped<IdentificationService>();

@@ -17,20 +17,20 @@ public class AccessController(AccessService access, AccessTokens tokens) : Contr
     public async Task<ActionResult<AccessResponse>> Current(Guid familyId, CancellationToken ct)
     {
         var grant = await access.CurrentAsync(familyId, ct);
-        return grant is null ? NoContent() : AccessResponse.From(grant, tokens);
+        return grant is null ? NoContent() : await AccessResponse.FromAsync(grant, tokens, access, ct);
     }
 
     [HttpPost("code")]
     [EnableRateLimiting(RateLimits.SecretCode)]
     public async Task<AccessResponse> Unlock(Guid familyId, UnlockRequest request, CancellationToken ct) =>
-        AccessResponse.From(await access.UnlockAsync(familyId, request, ct), tokens);
+        await AccessResponse.FromAsync(await access.UnlockAsync(familyId, request, ct), tokens, access, ct);
 
     [HttpPost("member")]
     public async Task<MemberAccessResponse> Member(Guid familyId, MemberAccessRequest request, CancellationToken ct)
     {
         var result = await access.MemberAsync(familyId, request, ct);
         return new MemberAccessResponse(result.Status, result.Persons, result.MissingNames,
-            result.Grant is null ? null : AccessResponse.From(result.Grant, tokens));
+            result.Grant is null ? null : await AccessResponse.FromAsync(result.Grant, tokens, access, ct));
     }
 
     /// <summary>Owner changes the code. The response carries the new code (shown once) and a fresh token.</summary>
@@ -38,7 +38,7 @@ public class AccessController(AccessService access, AccessTokens tokens) : Contr
     public async Task<ChangeCodeResponse> ChangeCode(Guid familyId, ChangeCodeRequest request, CancellationToken ct)
     {
         var result = await access.ChangeCodeAsync(familyId, request, ct);
-        return new ChangeCodeResponse(result.Code, AccessResponse.From(result.Grant, tokens));
+        return new ChangeCodeResponse(result.Code, await AccessResponse.FromAsync(result.Grant, tokens, access, ct));
     }
 }
 

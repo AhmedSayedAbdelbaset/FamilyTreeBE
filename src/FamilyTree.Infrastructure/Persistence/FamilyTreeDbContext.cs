@@ -9,6 +9,7 @@ public class FamilyTreeDbContext(DbContextOptions<FamilyTreeDbContext> options) 
     public DbSet<Family> Families => Set<Family>();
     public DbSet<Person> Persons => Set<Person>();
     public DbSet<PersonVersion> PersonVersions => Set<PersonVersion>();
+    public DbSet<BranchManager> BranchManagers => Set<BranchManager>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -49,6 +50,30 @@ public class FamilyTreeDbContext(DbContextOptions<FamilyTreeDbContext> options) 
             b.Property(v => v.ChangedBy).HasMaxLength(PersonVersion.ChangedByMaxLength).IsRequired();
             b.HasIndex(v => new { v.PersonId, v.ChangedAt });
             b.HasOne<Person>().WithMany().HasForeignKey(v => v.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BranchManager>(b =>
+        {
+            b.ToTable("BranchManagers");
+            b.HasKey(m => m.Id);
+            b.Property(m => m.Email).HasMaxLength(Guard.EmailMaxLength).IsRequired();
+            b.Property(m => m.CodeHash).HasMaxLength(Family.CodeHashMaxLength).IsRequired();
+            b.Ignore(m => m.IsActive);
+            b.HasIndex(m => new { m.FamilyId, m.PersonId });
+            b.HasOne<Family>().WithMany().HasForeignKey(m => m.FamilyId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<Person>().WithMany().HasForeignKey(m => m.PersonId).OnDelete(DeleteBehavior.NoAction);
+            b.HasMany(m => m.Branches).WithOne().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(m => m.Branches).AutoInclude();
+        });
+
+        modelBuilder.Entity<ManagedBranch>(b =>
+        {
+            b.ToTable("ManagedBranches");
+            b.HasKey(x => x.Id);
+            // Ids are set in code; this makes rows added to a loaded manager count as new.
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.HasIndex(x => new { x.ManagerId, x.HeadPersonId }).IsUnique();
+            b.HasOne<Person>().WithMany().HasForeignKey(x => x.HeadPersonId).OnDelete(DeleteBehavior.NoAction);
         });
     }
 }
