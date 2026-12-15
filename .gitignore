@@ -487,3 +487,6 @@ $RECYCLE.BIN/
 /publish/
 /scripts/backups/
 /backups/
+
+# Data Protection keys written at runtime
+**/App_Data/

@@ -1,49 +1,159 @@
 using FamilyTree.Application.Abstractions;
+using FamilyTree.Application.Access;
 using FamilyTree.Application.Contracts;
 using FamilyTree.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace FamilyTree.Application.Services;
 
-public class PersonService(IFamilyTreeDbContext db)
+/// <summary>
+/// Changes to people in the tree. Every change needs the owner's (or the branch manager's) code.
+/// Deletes are soft and every edit keeps the previous values, so both can be undone.
+/// </summary>
+public class PersonService(IFamilyTreeDbContext db, EditorGuard guard)
 {
     public async Task<PersonDto> AddSonAsync(AddSonRequest request, CancellationToken ct)
     {
-        var father = await db.Persons.FirstOrDefaultAsync(p => p.Id == request.FatherId, ct)
-                     ?? throw NotFoundException.Person();
-
-        var order = request.BirthOrder ?? await db.NextBirthOrderAsync(father.Id, ct);
-        var son = Person.CreateSon(father, request.Name, order, request.BirthDate, request.DeathDate);
-        db.Persons.Add(son);
-        await db.SaveChangesAsync(ct);
-        return son.ToDto();
+        var father = await FindAsync(request.FatherId, ct);
+        await guard.RequireEditorAsync(father.FamilyId, father.Id, ct);
+        return (await AddSonCoreAsync(father, request, ct)).ToDto();
     }
 
     /// <summary>Adds a chain of descendants: names[0] is a son of the person, names[1] his son, and so on.</summary>
     public async Task<AddLineageResult> AddLineageAsync(Guid personId, AddLineageRequest request, CancellationToken ct)
     {
-        if (request.Names is not { Count: > 0 }) throw new DomainException("مفيش أسماء للإضافة.");
+        var person = await FindAsync(personId, ct);
+        await guard.RequireEditorAsync(person.FamilyId, person.Id, ct);
+        return new AddLineageResult((await AddLineageCoreAsync(person, request.Names, null, null, ct)).Id);
+    }
 
-        var current = await db.Persons.FirstOrDefaultAsync(p => p.Id == personId, ct)
-                      ?? throw NotFoundException.Person();
+    public async Task<PersonDto> UpdateAsync(Guid id, UpdatePersonRequest request, CancellationToken ct)
+    {
+        var person = await FindAsync(id, ct);
+        var actor = await guard.RequireEditorAsync(person.FamilyId, person.Id, ct);
+        await UpdateCoreAsync(person, request, actor.Name, ct);
+        await db.SaveChangesAsync(ct);
+        return person.ToDto();
+    }
 
-        var order = await db.NextBirthOrderAsync(current.Id, ct);
-        foreach (var name in request.Names)
+    public async Task DeleteAsync(Guid id, CancellationToken ct)
+    {
+        var person = await FindAsync(id, ct);
+        var actor = await guard.RequireEditorAsync(person.FamilyId, person.Id, ct);
+        await DeleteCoreAsync(person, actor.Name, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Brings back a deleted person in his old place among his brothers.</summary>
+    public async Task<PersonDto> RestoreAsync(Guid id, CancellationToken ct)
+    {
+        var person = await db.Persons.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Id == id && p.IsDeleted, ct)
+                     ?? throw NotFoundException.Person();
+        await guard.RequireEditorAsync(person.FamilyId, person.FatherId, ct);
+
+        if (person.FatherId is not { } fatherId || !await db.Persons.AnyAsync(p => p.Id == fatherId, ct))
+            throw new DomainException("أبوه محذوف. رجّع الأب الأول.");
+
+        person.Restore();
+        var brothers = await OrderedSonsAsync(fatherId, except: person.Id, ct);
+        brothers.Insert(Math.Min(person.BirthOrder, brothers.Count + 1) - 1, person);
+        Renumber(brothers);
+        await db.SaveChangesAsync(ct);
+        return person.ToDto();
+    }
+
+    public async Task<IReadOnlyList<DeletedPersonDto>> GetDeletedAsync(Guid familyId, CancellationToken ct)
+    {
+        await guard.RequireEditorAsync(familyId, null, ct);
+        var nodes = await db.NodesAsync(familyId, ct, includeDeleted: true);
+        var alive = (await db.Persons.Where(p => p.FamilyId == familyId).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
+
+        var deleted = await db.Persons.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.FamilyId == familyId && p.IsDeleted)
+            .OrderByDescending(p => p.DeletedAt)
+            .ToListAsync(ct);
+
+        return deleted.Select(p => new DeletedPersonDto(
+                p.Id, p.FatherId, Lineage.FullName(p.Id, nodes), p.DeletedAt, p.DeletedBy,
+                CanRestore: p.FatherId is { } f && alive.Contains(f)))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<PersonVersionDto>> GetVersionsAsync(Guid id, CancellationToken ct)
+    {
+        var person = await FindAsync(id, ct);
+        await guard.RequireEditorAsync(person.FamilyId, person.Id, ct);
+        return await db.PersonVersions.AsNoTracking()
+            .Where(v => v.PersonId == id)
+            .OrderByDescending(v => v.ChangedAt)
+            .Select(v => v.ToDto())
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Puts back the values a person had before an edit. The current values are kept as a version too.</summary>
+    public async Task<PersonDto> RevertAsync(Guid id, Guid versionId, CancellationToken ct)
+    {
+        var person = await FindAsync(id, ct);
+        var actor = await guard.RequireEditorAsync(person.FamilyId, person.Id, ct);
+        var version = await db.PersonVersions.FirstOrDefaultAsync(v => v.Id == versionId && v.PersonId == id, ct)
+                      ?? throw new NotFoundException("النسخة دي مش موجودة.");
+
+        await UpdateCoreAsync(person,
+            new UpdatePersonRequest(version.Name, version.BirthOrder, version.BirthDate, version.DeathDate, version.Phone),
+            $"{actor.Name} (رجوع لنسخة قديمة)", ct);
+        await db.SaveChangesAsync(ct);
+        return person.ToDto();
+    }
+
+    // ---- core operations, also used when a request is approved (no permission checks here) ----
+
+    internal async Task<Person> AddSonCoreAsync(Person father, AddSonRequest request, CancellationToken ct)
+    {
+        var lastOrder = await db.NextBirthOrderAsync(father.Id, ct);
+        var son = Person.CreateSon(father, request.Name, lastOrder, request.BirthDate, request.DeathDate, request.Phone);
+        db.Persons.Add(son);
+
+        if (request.BirthOrder is { } wanted && wanted < lastOrder)
         {
-            current = Person.CreateSon(current, name, order);
+            var brothers = await OrderedSonsAsync(father.Id, except: son.Id, ct);
+            brothers.Insert(wanted - 1, son);
+            Renumber(brothers);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return son;
+    }
+
+    /// <summary>The last person gets <paramref name="birthDate"/> and <paramref name="phone"/>.</summary>
+    internal async Task<Person> AddLineageCoreAsync(Person person, IReadOnlyList<string>? names,
+        DateOnly? birthDate, string? phone, CancellationToken ct)
+    {
+        if (names is not { Count: > 0 }) throw new DomainException("مفيش أسماء للإضافة.");
+
+        var current = person;
+        var order = await db.NextBirthOrderAsync(current.Id, ct);
+        for (var i = 0; i < names.Count; i++)
+        {
+            var last = i == names.Count - 1;
+            current = Person.CreateSon(current, names[i], order, last ? birthDate : null, null, last ? phone : null);
             db.Persons.Add(current);
             order = 1; // every following person is the first son of a brand-new person
         }
 
         await db.SaveChangesAsync(ct);
-        return new AddLineageResult(current.Id);
+        return current;
     }
 
-    public async Task<PersonDto> UpdateAsync(Guid id, UpdatePersonRequest request, CancellationToken ct)
+    internal async Task UpdateCoreAsync(Person person, UpdatePersonRequest request, string changedBy, CancellationToken ct)
     {
-        var person = await db.Persons.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw NotFoundException.Person();
+        var before = PersonVersion.Of(person, changedBy);
         var orderChanged = person.BirthOrder != request.BirthOrder;
-        person.Update(request.Name, request.BirthOrder, request.BirthDate, request.DeathDate);
+        person.Update(request.Name, request.BirthOrder, request.BirthDate, request.DeathDate, request.Phone);
+
+        var changed = before.Name != person.Name || orderChanged || before.BirthDate != person.BirthDate
+                      || before.DeathDate != person.DeathDate || before.Phone != person.Phone;
+        if (!changed) return;
+        db.PersonVersions.Add(before);
 
         // Moving a son to position N shifts his brothers so the order stays 1, 2, 3... with no ties.
         if (orderChanged && person.FatherId is { } fatherId)
@@ -52,22 +162,20 @@ public class PersonService(IFamilyTreeDbContext db)
             brothers.Insert(Math.Min(request.BirthOrder, brothers.Count + 1) - 1, person);
             Renumber(brothers);
         }
-
-        await db.SaveChangesAsync(ct);
-        return person.ToDto();
     }
 
-    public async Task DeleteAsync(Guid id, CancellationToken ct)
+    internal async Task DeleteCoreAsync(Person person, string deletedBy, CancellationToken ct)
     {
-        var person = await db.Persons.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw NotFoundException.Person();
-        if (person.FatherId is null) throw new DomainException("مينفعش تمسح أول الشجرة.");
-        if (await db.Persons.AnyAsync(p => p.FatherId == id, ct))
+        if (person.FatherId is not { } fatherId) throw new DomainException("مينفعش تمسح أول الشجرة.");
+        if (await db.Persons.AnyAsync(p => p.FatherId == person.Id, ct))
             throw new DomainException("مينفعش تمسح شخص ليه أولاد. امسح أولاده الأول.");
 
-        db.Persons.Remove(person);
-        Renumber(await OrderedSonsAsync(person.FatherId.Value, except: person.Id, ct)); // close the gap
-        await db.SaveChangesAsync(ct);
+        person.MarkDeleted(deletedBy);
+        Renumber(await OrderedSonsAsync(fatherId, except: person.Id, ct)); // close the gap
     }
+
+    internal async Task<Person> FindAsync(Guid id, CancellationToken ct) =>
+        await db.Persons.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw NotFoundException.Person();
 
     private Task<List<Person>> OrderedSonsAsync(Guid fatherId, Guid except, CancellationToken ct) =>
         db.Persons.Where(p => p.FatherId == fatherId && p.Id != except)

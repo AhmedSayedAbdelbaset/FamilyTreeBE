@@ -1,11 +1,12 @@
 using FamilyTree.Application.Abstractions;
+using FamilyTree.Application.Access;
 using FamilyTree.Application.Contracts;
 using FamilyTree.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace FamilyTree.Application.Services;
 
-public class FamilyService(IFamilyTreeDbContext db)
+public class FamilyService(IFamilyTreeDbContext db, ICurrentAccess access, EditorGuard guard)
 {
     public async Task<IReadOnlyList<FamilyDto>> SearchAsync(string? name, CancellationToken ct)
     {
@@ -16,7 +17,8 @@ public class FamilyService(IFamilyTreeDbContext db)
     }
 
     /// <summary>
-    /// Creates a family and the paternal chain of the person who registers it.
+    /// Creates a family and the paternal chain of the person who registers it. He becomes the owner:
+    /// the tree gets a secret code that is returned once.
     /// <paramref name="request"/>.Lineage goes from the oldest ancestor (the family root) down to the person.
     /// </summary>
     public async Task<CreateFamilyResult> CreateAsync(CreateFamilyRequest request, CancellationToken ct)
@@ -24,7 +26,8 @@ public class FamilyService(IFamilyTreeDbContext db)
         if (request.Lineage is not { Count: > 0 })
             throw new DomainException("لازم تكتب اسمك واسم أبوك وجدك.");
 
-        var family = Family.Create(request.Name, request.Location);
+        var code = SecretCodes.Generate();
+        var family = Family.Create(request.Name, request.Location, request.OwnerEmail, SecretCodes.Hash(code));
 
         var exists = await db.Families.AnyAsync(
             f => f.NormalizedName == family.NormalizedName && f.NormalizedLocation == family.NormalizedLocation, ct);
@@ -41,22 +44,25 @@ public class FamilyService(IFamilyTreeDbContext db)
         db.Families.Add(family);
         await db.SaveChangesAsync(ct);
 
-        return new CreateFamilyResult(await db.GetDtoAsync(family.Id, ct), current.Id);
+        var grant = new AccessGrant(family.Id, AccessRole.Owner, family.OwnerCodeStamp, current.Id, null, "صاحب الشجرة");
+        return new CreateFamilyResult(await db.GetDtoAsync(family.Id, ct), current.Id, code, grant);
     }
 
     public async Task<FamilyTreeDto> GetTreeAsync(Guid familyId, CancellationToken ct)
     {
         var family = await db.GetDtoAsync(familyId, ct);
+        var withPhones = access.Grant?.FamilyId == familyId;
         var persons = await db.Persons.AsNoTracking()
             .Where(p => p.FamilyId == familyId)
             .OrderBy(p => p.BirthOrder).ThenBy(p => p.CreatedAt)
             .ToListAsync(ct);
-        return new FamilyTreeDto(family, persons.Select(p => p.ToDto()).ToList());
+        return new FamilyTreeDto(family, persons.Select(p => p.ToDto(withPhones)).ToList());
     }
 
-    /// <summary>Adds an ancestor above the current root; he becomes the new root.</summary>
+    /// <summary>Adds an ancestor above the current root; he becomes the new root. Owner only.</summary>
     public async Task<PersonDto> AddRootFatherAsync(Guid familyId, AddRootFatherRequest request, CancellationToken ct)
     {
+        await guard.RequireOwnerAsync(familyId, ct);
         var root = await db.Persons.FirstOrDefaultAsync(p => p.FamilyId == familyId && p.FatherId == null, ct)
                    ?? throw NotFoundException.Family();
 
@@ -65,5 +71,21 @@ public class FamilyService(IFamilyTreeDbContext db)
         root.AttachToFather(newRoot);
         await db.SaveChangesAsync(ct);
         return newRoot.ToDto();
+    }
+
+    public async Task<OwnerSettingsDto> GetOwnerSettingsAsync(Guid familyId, CancellationToken ct)
+    {
+        await guard.RequireOwnerAsync(familyId, ct);
+        var email = await db.Families.Where(f => f.Id == familyId).Select(f => f.OwnerEmail).FirstAsync(ct);
+        return new OwnerSettingsDto(email);
+    }
+
+    public async Task<OwnerSettingsDto> ChangeOwnerEmailAsync(Guid familyId, ChangeEmailRequest request, CancellationToken ct)
+    {
+        await guard.RequireOwnerAsync(familyId, ct);
+        var family = await db.Families.FirstAsync(f => f.Id == familyId, ct);
+        family.SetOwnerEmail(request.Email);
+        await db.SaveChangesAsync(ct);
+        return new OwnerSettingsDto(family.OwnerEmail);
     }
 }

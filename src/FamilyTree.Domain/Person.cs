@@ -1,8 +1,9 @@
 namespace FamilyTree.Domain;
 
 /// <summary>
-/// A male member of a family (phase 1 tracks the paternal line only).
+/// A male member of a family (the tree tracks the paternal line only).
 /// The family root is the only member without a father.
+/// Deleting only marks him as deleted, so he can be restored.
 /// </summary>
 public class Person
 {
@@ -23,6 +24,13 @@ public class Person
     public DateOnly? BirthDate { get; private set; }
     public DateOnly? DeathDate { get; private set; }
 
+    /// <summary>Optional; shown to family members only.</summary>
+    public string? Phone { get; private set; }
+
+    public bool IsDeleted { get; private set; }
+    public DateTime? DeletedAt { get; private set; }
+    public string? DeletedBy { get; private set; }
+
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
 
     public Family? Family { get; private set; }
@@ -30,19 +38,21 @@ public class Person
     public List<Person> Sons { get; private set; } = [];
 
     public static Person CreateRoot(Guid familyId, string name) =>
-        Create(familyId, fatherId: null, name, birthOrder: 1, birthDate: null, deathDate: null);
+        Create(familyId, fatherId: null, name, birthOrder: 1, birthDate: null, deathDate: null, phone: null);
 
-    public static Person CreateSon(Person father, string name, int birthOrder, DateOnly? birthDate = null, DateOnly? deathDate = null) =>
-        Create(father.FamilyId, father.Id, name, birthOrder, birthDate, deathDate);
+    public static Person CreateSon(Person father, string name, int birthOrder,
+        DateOnly? birthDate = null, DateOnly? deathDate = null, string? phone = null) =>
+        Create(father.FamilyId, father.Id, name, birthOrder, birthDate, deathDate, phone);
 
-    private static Person Create(Guid familyId, Guid? fatherId, string name, int birthOrder, DateOnly? birthDate, DateOnly? deathDate)
+    private static Person Create(Guid familyId, Guid? fatherId, string name, int birthOrder,
+        DateOnly? birthDate, DateOnly? deathDate, string? phone)
     {
         var person = new Person { FamilyId = familyId, FatherId = fatherId };
-        person.Update(name, birthOrder, birthDate, deathDate);
+        person.Update(name, birthOrder, birthDate, deathDate, phone);
         return person;
     }
 
-    public void Update(string name, int birthOrder, DateOnly? birthDate, DateOnly? deathDate)
+    public void Update(string name, int birthOrder, DateOnly? birthDate, DateOnly? deathDate, string? phone)
     {
         if (birthOrder < 1) throw new DomainException("ترتيب الابن بين إخواته لازم يكون 1 أو أكثر.");
         if (birthDate is not null && deathDate is not null && deathDate < birthDate)
@@ -53,13 +63,28 @@ public class Person
         BirthOrder = birthOrder;
         BirthDate = birthDate;
         DeathDate = deathDate;
+        Phone = Guard.Phone(phone);
     }
 
-    /// <summary>Used when brothers are renumbered after one of them moves or is removed.</summary>
+    /// <summary>Used when brothers are renumbered after one of them moves, is removed or comes back.</summary>
     public void SetBirthOrder(int birthOrder)
     {
         if (birthOrder < 1) throw new DomainException("ترتيب الابن بين إخواته لازم يكون 1 أو أكثر.");
         BirthOrder = birthOrder;
+    }
+
+    public void MarkDeleted(string deletedBy)
+    {
+        IsDeleted = true;
+        DeletedAt = DateTime.UtcNow;
+        DeletedBy = deletedBy;
+    }
+
+    public void Restore()
+    {
+        IsDeleted = false;
+        DeletedAt = null;
+        DeletedBy = null;
     }
 
     /// <summary>Attaches a new ancestor above the current root.</summary>
