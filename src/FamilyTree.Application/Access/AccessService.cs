@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace FamilyTree.Application.Access;
 
 /// <summary>Turns a secret code or a member's four-part name into an <see cref="AccessGrant"/>.</summary>
-public class AccessService(IFamilyTreeDbContext db, IdentificationService identification, EditorGuard guard, ICurrentAccess access)
+public class AccessService(IFamilyTreeDbContext db, IdentificationService identification, EditorGuard guard, ICurrentAccess access, AuditTrail audit)
 {
     /// <summary>The caller's grant for this family if it still works (a changed code ends it), otherwise null.</summary>
     public async Task<AccessGrant?> CurrentAsync(Guid familyId, CancellationToken ct)
@@ -33,8 +33,21 @@ public class AccessService(IFamilyTreeDbContext db, IdentificationService identi
         if (SecretCodes.Verify(request.Code, family.OwnerCodeHash))
             return new AccessGrant(familyId, AccessRole.Owner, family.OwnerCodeStamp, null, null, "صاحب الشجرة");
 
-        throw AccessDeniedException.WrongCode();
+        var managers = await db.BranchManagers.AsNoTracking()
+            .Where(m => m.FamilyId == familyId && m.RemovedAt == null)
+            .ToListAsync(ct);
+        var manager = managers.FirstOrDefault(m => SecretCodes.Verify(request.Code, m.CodeHash))
+                      ?? throw AccessDeniedException.WrongCode();
+
+        var nodes = await db.NodesAsync(familyId, ct, includeDeleted: true);
+        return new AccessGrant(familyId, AccessRole.Manager, manager.CodeStamp, manager.PersonId, manager.Id,
+            Lineage.FullName(manager.PersonId, nodes));
     }
+
+    /// <summary>Heads of the branches the grant's manager looks after; the page uses them to show edit buttons.</summary>
+    public Task<IReadOnlyList<Guid>> BranchHeadsAsync(AccessGrant grant, CancellationToken ct) =>
+        guard.BranchHeadsAsync(grant, ct);
+
 
     public async Task<MemberAccessResult> MemberAsync(Guid familyId, MemberAccessRequest request, CancellationToken ct)
     {
@@ -53,16 +66,41 @@ public class AccessService(IFamilyTreeDbContext db, IdentificationService identi
         return new MemberAccessResult(IdentifyStatus.Found, result.Persons, [], grant);
     }
 
-    /// <summary>Owner sets a new code (or gets a random one). Everyone who used the old code must enter the new one.</summary>
+    /// <summary>
+    /// The owner (or a branch manager) sets a new code for himself, or gets a random one.
+    /// Everyone who used the old code must enter the new one.
+    /// </summary>
     public async Task<ChangeCodeResult> ChangeCodeAsync(Guid familyId, ChangeCodeRequest request, CancellationToken ct)
     {
-        var actor = await guard.RequireOwnerAsync(familyId, ct);
+        var actor = await guard.RequireEditorAsync(familyId, null, ct);
         var code = string.IsNullOrWhiteSpace(request.NewCode) ? SecretCodes.Generate() : SecretCodes.Validate(request.NewCode);
+        await EnsureUnusedAsync(familyId, code, ct);
 
-        var family = await db.Families.FirstAsync(f => f.Id == familyId, ct);
-        family.SetOwnerCode(SecretCodes.Hash(code));
+        if (actor.IsOwner)
+        {
+            var family = await db.Families.FirstAsync(f => f.Id == familyId, ct);
+            family.SetOwnerCode(SecretCodes.Hash(code));
+            audit.Write(familyId, actor.Name, "ChangeCode", "غيّر الكود السري للشجرة");
+            await db.SaveChangesAsync(ct);
+            return new ChangeCodeResult(code, actor.Grant with { Stamp = family.OwnerCodeStamp });
+        }
+
+        var manager = await db.BranchManagers.FirstAsync(m => m.Id == actor.Grant.ManagerId, ct);
+        manager.SetCode(SecretCodes.Hash(code));
+        audit.Write(familyId, actor.Name, "ChangeCode", "غيّر الكود السري بتاعه", manager.PersonId);
         await db.SaveChangesAsync(ct);
+        return new ChangeCodeResult(code, actor.Grant with { Stamp = manager.CodeStamp });
+    }
 
-        return new ChangeCodeResult(code, actor.Grant with { Stamp = family.OwnerCodeStamp });
+    /// <summary>Two people in one family can't share a code: entering it must say who you are.</summary>
+    internal async Task EnsureUnusedAsync(Guid familyId, string code, CancellationToken ct)
+    {
+        var family = await db.Families.AsNoTracking().FirstAsync(f => f.Id == familyId, ct);
+        var hashes = await db.BranchManagers.AsNoTracking()
+            .Where(m => m.FamilyId == familyId && m.RemovedAt == null)
+            .Select(m => m.CodeHash)
+            .ToListAsync(ct);
+        if (SecretCodes.Verify(code, family.OwnerCodeHash) || hashes.Any(h => SecretCodes.Verify(code, h)))
+            throw new Domain.DomainException("الكود ده مستخدم في الشجرة. اختار كود تاني.");
     }
 }
