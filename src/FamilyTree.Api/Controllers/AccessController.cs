@@ -33,6 +33,11 @@ public class AccessController(AccessService access, AccessTokens tokens) : Contr
             result.Grant is null ? null : await AccessResponse.FromAsync(result.Grant, tokens, access, ct));
     }
 
+    /// <summary>He picked himself from the tree ("أنا فلان").</summary>
+    [HttpPost("me/{personId:guid}")]
+    public async Task<AccessResponse> PickMe(Guid familyId, Guid personId, CancellationToken ct) =>
+        await AccessResponse.FromAsync(await access.PickedMemberAsync(familyId, personId, ct), tokens, access, ct);
+
     /// <summary>Owner changes the code. The response carries the new code (shown once) and a fresh token.</summary>
     [HttpPut("code")]
     public async Task<ChangeCodeResponse> ChangeCode(Guid familyId, ChangeCodeRequest request, CancellationToken ct)

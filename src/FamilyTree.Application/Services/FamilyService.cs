@@ -41,6 +41,7 @@ public class FamilyService(IFamilyTreeDbContext db, ICurrentAccess access, Edito
             family.Members.Add(current);
         }
 
+        family.SetOwnerPerson(current.Id);
         db.Families.Add(family);
         audit.Write(family.Id, "صاحب الشجرة", "CreateTree",
             $"عمل شجرة عائلة {family.Name} ({family.Location}) وبدأها بـ {string.Join(" ← ", request.Lineage)}", current.Id);
@@ -58,7 +59,11 @@ public class FamilyService(IFamilyTreeDbContext db, ICurrentAccess access, Edito
             .Where(p => p.FamilyId == familyId)
             .OrderBy(p => p.BirthOrder).ThenBy(p => p.CreatedAt)
             .ToListAsync(ct);
-        return new FamilyTreeDto(family, persons.Select(p => p.ToDto(withPhones)).ToList());
+        var ownerPersonId = await db.Families.Where(f => f.Id == familyId).Select(f => f.OwnerPersonId).FirstOrDefaultAsync(ct);
+        var managerIds = await db.BranchManagers.Where(m => m.FamilyId == familyId && m.RemovedAt == null)
+            .Select(m => m.PersonId).ToListAsync(ct);
+        var holders = managerIds.Concat(ownerPersonId is { } o ? [o] : []).Distinct().ToList();
+        return new FamilyTreeDto(family, persons.Select(p => p.ToDto(withPhones)).ToList(), holders);
     }
 
     /// <summary>Adds an ancestor above the current root; he becomes the new root. Owner only.</summary>

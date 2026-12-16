@@ -36,6 +36,7 @@ public class FamilyTreeDbContext(DbContextOptions<FamilyTreeDbContext> options) 
             b.Property(p => p.Name).HasMaxLength(Person.NameMaxLength).IsRequired();
             b.Property(p => p.NormalizedName).HasMaxLength(Person.NameMaxLength).IsRequired();
             b.Property(p => p.Phone).HasMaxLength(Guard.PhoneMaxLength);
+            b.Property(p => p.Job).HasMaxLength(Person.JobMaxLength);
             b.Property(p => p.DeletedBy).HasMaxLength(PersonVersion.ChangedByMaxLength);
             b.HasIndex(p => new { p.FamilyId, p.NormalizedName });
             b.HasOne(p => p.Father).WithMany(p => p.Sons).HasForeignKey(p => p.FatherId).OnDelete(DeleteBehavior.Restrict);
@@ -49,6 +50,7 @@ public class FamilyTreeDbContext(DbContextOptions<FamilyTreeDbContext> options) 
             b.HasKey(v => v.Id);
             b.Property(v => v.Name).HasMaxLength(Person.NameMaxLength).IsRequired();
             b.Property(v => v.Phone).HasMaxLength(Guard.PhoneMaxLength);
+            b.Property(v => v.Job).HasMaxLength(Person.JobMaxLength);
             b.Property(v => v.ChangedBy).HasMaxLength(PersonVersion.ChangedByMaxLength).IsRequired();
             b.HasIndex(v => new { v.PersonId, v.ChangedAt });
             b.HasOne<Person>().WithMany().HasForeignKey(v => v.PersonId).OnDelete(DeleteBehavior.Cascade);
@@ -86,6 +88,7 @@ public class FamilyTreeDbContext(DbContextOptions<FamilyTreeDbContext> options) 
             b.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
             b.Property(r => r.Names).HasMaxLength(ChangeRequest.NamesMaxLength);
             b.Property(r => r.Phone).HasMaxLength(Guard.PhoneMaxLength);
+            b.Property(r => r.Job).HasMaxLength(Person.JobMaxLength);
             b.Property(r => r.Note).HasMaxLength(ChangeRequest.NoteMaxLength);
             b.Property(r => r.RequesterName).HasMaxLength(ChangeRequest.RequesterNameMaxLength).IsRequired();
             b.Property(r => r.RequesterPhone).HasMaxLength(Guard.PhoneMaxLength).IsRequired();

@@ -26,18 +26,28 @@ public class RequestService(
                      ?? throw NotFoundException.Person();
 
         var grant = access.Grant;
-        var requester = grant is not null && grant.FamilyId == familyId && grant.Role != AccessRole.Owner
-            ? new Requester(grant.Name, request.RequesterPhone, grant.PersonId, IsFamilyMember: true)
-            : new Requester(request.RequesterName ?? string.Empty, request.RequesterPhone, null, request.ClaimsFamilyMember);
+        Requester requester;
+        if (grant is not null && grant.FamilyId == familyId && grant.Role != AccessRole.Owner)
+            requester = new Requester(grant.Name, request.RequesterPhone, grant.PersonId, IsFamilyMember: true);
+        else if (request.RequesterPersonId is { } me)
+        {
+            // "أنا فلان": he picked himself from the tree.
+            var picked = await db.Persons.AsNoTracking().AnyAsync(p => p.Id == me && p.FamilyId == familyId, ct)
+                ? me : throw new DomainException("الاسم اللي اخترته مش في الشجرة دي.");
+            var all = await db.NodesAsync(familyId, ct, includeDeleted: false);
+            requester = new Requester(Lineage.FullName(picked, all), request.RequesterPhone, picked, IsFamilyMember: true);
+        }
+        else
+            requester = new Requester(request.RequesterName ?? string.Empty, request.RequesterPhone, null, request.ClaimsFamilyMember);
 
         var change = request.Type switch
         {
             ChangeRequestType.AddSon => ChangeRequest.AddSon(familyId, target.Id,
                 request.Names is { Count: > 0 } names ? names : string.IsNullOrWhiteSpace(request.Name) ? [] : [request.Name!],
-                request.BirthDate, request.Phone, requester, request.Note),
+                request.BirthDate, request.Phone, requester, request.Note, request.Job),
             ChangeRequestType.Edit => ChangeRequest.Edit(familyId, target.Id, request.Name ?? target.Name,
                 target.FatherId is null ? 1 : request.BirthOrder ?? target.BirthOrder,
-                request.BirthDate, request.DeathDate, request.Phone, requester, request.Note),
+                request.BirthDate, request.DeathDate, request.Phone, requester, request.Note, request.Job),
             ChangeRequestType.Delete => target.FatherId is null
                 ? throw new DomainException("مينفعش تطلب حذف أول الشجرة.")
                 : ChangeRequest.Delete(familyId, target.Id, requester, request.Note),
@@ -89,11 +99,11 @@ public class RequestService(
         switch (request.Type)
         {
             case ChangeRequestType.AddSon:
-                await persons.AddLineageCoreAsync(target, request.NameList, request.BirthDate, request.Phone, ct);
+                await persons.AddLineageCoreAsync(target, request.NameList, request.BirthDate, request.Phone, ct, request.Job);
                 break;
             case ChangeRequestType.Edit:
                 await persons.UpdateCoreAsync(target, new UpdatePersonRequest(
-                    request.Names!, request.BirthOrder ?? target.BirthOrder, request.BirthDate, request.DeathDate, request.Phone), changedBy, ct);
+                    request.Names!, request.BirthOrder ?? target.BirthOrder, request.BirthDate, request.DeathDate, request.Phone, request.Job), changedBy, ct);
                 break;
             case ChangeRequestType.Delete:
                 if (!actor.IsOwner && (await guard.BranchHeadsAsync(actor.Grant, ct)).Contains(target.Id))
@@ -130,7 +140,7 @@ public class RequestService(
         new(r.Id, r.Type, r.Status, r.TargetPersonId, Lineage.FullName(r.TargetPersonId, nodes), r.NameList,
             r.BirthOrder, r.BirthDate, r.DeathDate, r.Phone, r.Note, r.RequesterName, r.RequesterPhone,
             r.IsFamilyMember, r.RequesterPersonId is not null, r.CreatedAt, r.DecidedAt, r.DecidedBy, r.DecisionNote,
-            current is null || current.IsDeleted ? null : current.ToDto());
+            current is null || current.IsDeleted ? null : current.ToDto(), r.Job);
 }
 
 /// <summary>Arabic one-line descriptions of requests, shared by the history and the e-mails.</summary>

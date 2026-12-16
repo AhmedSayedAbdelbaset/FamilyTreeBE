@@ -17,6 +17,7 @@ public class PersonVersion
     public DateOnly? BirthDate { get; private set; }
     public DateOnly? DeathDate { get; private set; }
     public string? Phone { get; private set; }
+    public string? Job { get; private set; }
 
     /// <summary>When the edit that replaced these values happened, and who made it.</summary>
     public DateTime ChangedAt { get; private set; } = DateTime.UtcNow;
@@ -30,6 +31,7 @@ public class PersonVersion
         BirthDate = person.BirthDate,
         DeathDate = person.DeathDate,
         Phone = person.Phone,
+        Job = person.Job,
         ChangedBy = Truncate(changedBy, ChangedByMaxLength),
     };
 

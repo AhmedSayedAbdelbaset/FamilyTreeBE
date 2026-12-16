@@ -8,6 +8,7 @@ namespace FamilyTree.Domain;
 public class Person
 {
     public const int NameMaxLength = 50;
+    public const int JobMaxLength = 100;
 
     private Person() { }
 
@@ -27,6 +28,9 @@ public class Person
     /// <summary>Optional; shown to family members only.</summary>
     public string? Phone { get; private set; }
 
+    /// <summary>Optional job / profession.</summary>
+    public string? Job { get; private set; }
+
     public bool IsDeleted { get; private set; }
     public DateTime? DeletedAt { get; private set; }
     public string? DeletedBy { get; private set; }
@@ -41,18 +45,18 @@ public class Person
         Create(familyId, fatherId: null, name, birthOrder: 1, birthDate: null, deathDate: null, phone: null);
 
     public static Person CreateSon(Person father, string name, int birthOrder,
-        DateOnly? birthDate = null, DateOnly? deathDate = null, string? phone = null) =>
-        Create(father.FamilyId, father.Id, name, birthOrder, birthDate, deathDate, phone);
+        DateOnly? birthDate = null, DateOnly? deathDate = null, string? phone = null, string? job = null) =>
+        Create(father.FamilyId, father.Id, name, birthOrder, birthDate, deathDate, phone, job);
 
     private static Person Create(Guid familyId, Guid? fatherId, string name, int birthOrder,
-        DateOnly? birthDate, DateOnly? deathDate, string? phone)
+        DateOnly? birthDate, DateOnly? deathDate, string? phone, string? job = null)
     {
         var person = new Person { FamilyId = familyId, FatherId = fatherId };
-        person.Update(name, birthOrder, birthDate, deathDate, phone);
+        person.Update(name, birthOrder, birthDate, deathDate, phone, job);
         return person;
     }
 
-    public void Update(string name, int birthOrder, DateOnly? birthDate, DateOnly? deathDate, string? phone)
+    public void Update(string name, int birthOrder, DateOnly? birthDate, DateOnly? deathDate, string? phone, string? job = null)
     {
         if (birthOrder < 1) throw new DomainException("ترتيب الابن بين إخواته لازم يكون 1 أو أكثر.");
         if (birthDate is not null && deathDate is not null && deathDate < birthDate)
@@ -64,6 +68,7 @@ public class Person
         BirthDate = birthDate;
         DeathDate = deathDate;
         Phone = Guard.Phone(phone);
+        Job = Guard.OptionalText(job, JobMaxLength, "الوظيفة");
     }
 
     /// <summary>Used when brothers are renumbered after one of them moves, is removed or comes back.</summary>

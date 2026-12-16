@@ -49,6 +49,7 @@ public class ChangeRequest
     public DateOnly? DeathDate { get; private set; }
     /// <summary>Phone of the person added or edited (optional).</summary>
     public string? Phone { get; private set; }
+    public string? Job { get; private set; }
     public string? Note { get; private set; }
 
     // ---- who asks ----
@@ -72,7 +73,7 @@ public class ChangeRequest
         string.IsNullOrEmpty(Names) ? [] : Names.Split('|', StringSplitOptions.RemoveEmptyEntries);
 
     public static ChangeRequest AddSon(Guid familyId, Guid fatherId, IReadOnlyList<string> names,
-        DateOnly? birthDate, string? phone, Requester requester, string? note)
+        DateOnly? birthDate, string? phone, Requester requester, string? note, string? job = null)
     {
         if (names.Count == 0) throw new DomainException("اسم الابن مطلوب.");
         var cleaned = names.Select(n => Guard.Text(n, Person.NameMaxLength, "الاسم")).ToList();
@@ -83,11 +84,12 @@ public class ChangeRequest
         request.Names = joined;
         request.BirthDate = birthDate;
         request.Phone = Guard.Phone(phone);
+        request.Job = Guard.OptionalText(job, Person.JobMaxLength, "الوظيفة");
         return request;
     }
 
     public static ChangeRequest Edit(Guid familyId, Guid personId, string name, int birthOrder,
-        DateOnly? birthDate, DateOnly? deathDate, string? phone, Requester requester, string? note)
+        DateOnly? birthDate, DateOnly? deathDate, string? phone, Requester requester, string? note, string? job = null)
     {
         if (birthOrder < 1) throw new DomainException("ترتيب الابن بين إخواته لازم يكون 1 أو أكثر.");
         if (birthDate is not null && deathDate is not null && deathDate < birthDate)
@@ -99,6 +101,7 @@ public class ChangeRequest
         request.BirthDate = birthDate;
         request.DeathDate = deathDate;
         request.Phone = Guard.Phone(phone);
+        request.Job = Guard.OptionalText(job, Person.JobMaxLength, "الوظيفة");
         return request;
     }
 

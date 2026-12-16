@@ -138,6 +138,10 @@ namespace FamilyTree.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsFamilyMember")
                         .HasColumnType("bit");
 
+                    b.Property<string>("Job")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("Names")
                         .HasMaxLength(400)
                         .HasColumnType("nvarchar(400)");
@@ -223,6 +227,9 @@ namespace FamilyTree.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<Guid?>("OwnerPersonId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedName", "NormalizedLocation")
@@ -286,6 +293,10 @@ namespace FamilyTree.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<string>("Job")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -331,6 +342,10 @@ namespace FamilyTree.Infrastructure.Persistence.Migrations
 
                     b.Property<DateOnly?>("DeathDate")
                         .HasColumnType("date");
+
+                    b.Property<string>("Job")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("Name")
                         .IsRequired()

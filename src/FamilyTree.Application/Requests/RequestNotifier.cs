@@ -64,6 +64,7 @@ public class RequestNotifier(IFamilyTreeDbContext db, IEmailSender email)
                 rows.Add((r.NameList.Count > 1 ? "الأسماء (من فوق لتحت)" : "اسم الابن", E(string.Join(" ← ", r.NameList))));
                 rows.Add(("تاريخ الميلاد", D(r.BirthDate)));
                 if (r.Phone is not null) rows.Add(("رقم تليفونه", E(r.Phone)));
+                if (r.Job is not null) rows.Add(("الوظيفة", E(r.Job)));
                 break;
             case ChangeRequestType.Edit:
                 action = $"طلب تعديل بيانات <strong>{E(targetName)}</strong>:";
@@ -76,6 +77,7 @@ public class RequestNotifier(IFamilyTreeDbContext db, IEmailSender email)
                 Change("تاريخ الميلاد", D(target.BirthDate), D(r.BirthDate));
                 Change("تاريخ الوفاة", D(target.DeathDate), D(r.DeathDate));
                 Change("رقم التليفون", target.Phone, r.Phone);
+                Change("الوظيفة", target.Job, r.Job);
                 if (rows.Count == 0) rows.Add(("التغيير", "نفس البيانات الحالية"));
                 break;
             default:

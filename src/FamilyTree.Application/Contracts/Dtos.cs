@@ -13,10 +13,12 @@ public record PersonDto(
     int BirthOrder,
     DateOnly? BirthDate,
     DateOnly? DeathDate,
-    string? Phone);
+    string? Phone,
+    string? Job = null);
 
 /// <summary>The whole family as a flat list; the client builds the tree from FatherId.</summary>
-public record FamilyTreeDto(FamilyDto Family, IReadOnlyList<PersonDto> Persons);
+/// <param name="CodeHolderIds">The owner and the branch managers: picking one of them asks for the secret code.</param>
+public record FamilyTreeDto(FamilyDto Family, IReadOnlyList<PersonDto> Persons, IReadOnlyList<Guid>? CodeHolderIds = null);
 
 /// <summary>A person shown to the user for confirmation, with his name chain ("أحمد سيد محمود عبد الباسط").</summary>
 public record PersonMatchDto(Guid Id, string FullName);
@@ -27,12 +29,13 @@ public record CreateFamilyRequest(string Name, string Location, IReadOnlyList<st
 public record CreateFamilyResult(FamilyDto Family, Guid PersonId, string Code, AccessGrant Grant);
 
 public record AddSonRequest(Guid FatherId, string Name, int? BirthOrder, DateOnly? BirthDate, DateOnly? DeathDate,
-    string? Phone = null);
+    string? Phone = null, string? Job = null);
 
 public record UpdatePersonRequest(string Name, int BirthOrder, DateOnly? BirthDate, DateOnly? DeathDate,
-    string? Phone = null);
+    string? Phone = null, string? Job = null);
 
-public record UnlockRequest(string Code);
+/// <param name="PersonId">Who he said he is; lets an older tree learn which person is the owner.</param>
+public record UnlockRequest(string Code, Guid? PersonId = null);
 
 public record MemberAccessRequest(
     string FirstName,
@@ -95,7 +98,10 @@ public record CreateChangeRequest(
     DateOnly? BirthDate = null,
     DateOnly? DeathDate = null,
     string? Phone = null,
-    string? Note = null);
+    string? Note = null,
+    string? Job = null,
+    /// <summary>"أنا فلان": the family member he picked from the tree (not verified).</summary>
+    Guid? RequesterPersonId = null);
 
 public record DecideRequest(string? Note);
 
@@ -119,7 +125,8 @@ public record ChangeRequestDto(
     DateTime? DecidedAt,
     string? DecidedBy,
     string? DecisionNote,
-    PersonDto? Current);
+    PersonDto? Current,
+    string? Job = null);
 
 public record PersonVersionDto(
     Guid Id,
@@ -129,7 +136,8 @@ public record PersonVersionDto(
     DateOnly? DeathDate,
     string? Phone,
     DateTime ChangedAt,
-    string ChangedBy);
+    string ChangedBy,
+    string? Job = null);
 
 public record AddRootFatherRequest(string Name);
 

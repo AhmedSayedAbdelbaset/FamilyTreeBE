@@ -115,7 +115,7 @@ public class PersonService(IFamilyTreeDbContext db, EditorGuard guard, AuditTrai
                       ?? throw new NotFoundException("النسخة دي مش موجودة.");
 
         var changes = await UpdateCoreAsync(person,
-            new UpdatePersonRequest(version.Name, version.BirthOrder, version.BirthDate, version.DeathDate, version.Phone),
+            new UpdatePersonRequest(version.Name, version.BirthOrder, version.BirthDate, version.DeathDate, version.Phone, version.Job),
             $"{actor.Name} (رجوع لنسخة قديمة)", ct);
         if (changes is not null)
             audit.Write(person.FamilyId, actor.Name, "Revert", $"رجّع بيانات {await FullNameAsync(person, ct)} لنسخة قديمة: {changes}", person.Id);
@@ -128,7 +128,7 @@ public class PersonService(IFamilyTreeDbContext db, EditorGuard guard, AuditTrai
     internal async Task<Person> AddSonCoreAsync(Person father, AddSonRequest request, CancellationToken ct)
     {
         var lastOrder = await db.NextBirthOrderAsync(father.Id, ct);
-        var son = Person.CreateSon(father, request.Name, lastOrder, request.BirthDate, request.DeathDate, request.Phone);
+        var son = Person.CreateSon(father, request.Name, lastOrder, request.BirthDate, request.DeathDate, request.Phone, request.Job);
         db.Persons.Add(son);
 
         if (request.BirthOrder is { } wanted && wanted < lastOrder)
@@ -144,7 +144,7 @@ public class PersonService(IFamilyTreeDbContext db, EditorGuard guard, AuditTrai
 
     /// <summary>The last person gets <paramref name="birthDate"/> and <paramref name="phone"/>.</summary>
     internal async Task<Person> AddLineageCoreAsync(Person person, IReadOnlyList<string>? names,
-        DateOnly? birthDate, string? phone, CancellationToken ct)
+        DateOnly? birthDate, string? phone, CancellationToken ct, string? job = null)
     {
         if (names is not { Count: > 0 }) throw new DomainException("مفيش أسماء للإضافة.");
 
@@ -153,7 +153,7 @@ public class PersonService(IFamilyTreeDbContext db, EditorGuard guard, AuditTrai
         for (var i = 0; i < names.Count; i++)
         {
             var last = i == names.Count - 1;
-            current = Person.CreateSon(current, names[i], order, last ? birthDate : null, null, last ? phone : null);
+            current = Person.CreateSon(current, names[i], order, last ? birthDate : null, null, last ? phone : null, last ? job : null);
             db.Persons.Add(current);
             order = 1; // every following person is the first son of a brand-new person
         }
@@ -167,10 +167,11 @@ public class PersonService(IFamilyTreeDbContext db, EditorGuard guard, AuditTrai
     {
         var before = PersonVersion.Of(person, changedBy);
         var orderChanged = person.BirthOrder != request.BirthOrder;
-        person.Update(request.Name, request.BirthOrder, request.BirthDate, request.DeathDate, request.Phone);
+        person.Update(request.Name, request.BirthOrder, request.BirthDate, request.DeathDate, request.Phone, request.Job);
 
         var changed = before.Name != person.Name || orderChanged || before.BirthDate != person.BirthDate
-                      || before.DeathDate != person.DeathDate || before.Phone != person.Phone;
+                      || before.DeathDate != person.DeathDate || before.Phone != person.Phone
+                      || before.Job != person.Job;
         if (!changed) return null;
         db.PersonVersions.Add(before);
 
@@ -199,6 +200,7 @@ public class PersonService(IFamilyTreeDbContext db, EditorGuard guard, AuditTrai
         Add("الميلاد", before.BirthDate?.ToString("yyyy-MM-dd"), after.BirthDate?.ToString("yyyy-MM-dd"));
         Add("الوفاة", before.DeathDate?.ToString("yyyy-MM-dd"), after.DeathDate?.ToString("yyyy-MM-dd"));
         Add("التليفون", before.Phone, after.Phone);
+        Add("الوظيفة", before.Job, after.Job);
         return parts.Count == 0 ? "بدون تغيير" : string.Join("، ", parts);
     }
 

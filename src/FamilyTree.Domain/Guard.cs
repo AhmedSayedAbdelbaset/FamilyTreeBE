@@ -16,6 +16,15 @@ public static class Guard
         return cleaned;
     }
 
+    /// <summary>Optional free text (e.g. a job): trimmed, null when empty.</summary>
+    public static string? OptionalText(string? value, int maxLength, string fieldName)
+    {
+        var cleaned = NameNormalizer.Clean(value);
+        if (cleaned.Length == 0) return null;
+        if (cleaned.Length > maxLength) throw new DomainException($"{fieldName} لازم يكون {maxLength} حرف أو أقل.");
+        return cleaned;
+    }
+
     /// <summary>A valid e-mail address, trimmed and lower-cased.</summary>
     public static string Email(string? value, string fieldName = "الإيميل")
     {

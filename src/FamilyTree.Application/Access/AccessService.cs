@@ -1,3 +1,4 @@
+using FamilyTree.Domain;
 using FamilyTree.Application.Abstractions;
 using FamilyTree.Application.Contracts;
 using FamilyTree.Application.Services;
@@ -27,11 +28,20 @@ public class AccessService(IFamilyTreeDbContext db, IdentificationService identi
 
     public async Task<AccessGrant> UnlockAsync(Guid familyId, UnlockRequest request, CancellationToken ct)
     {
-        var family = await db.Families.AsNoTracking().FirstOrDefaultAsync(f => f.Id == familyId, ct)
+        var family = await db.Families.FirstOrDefaultAsync(f => f.Id == familyId, ct)
                      ?? throw NotFoundException.Family();
 
         if (SecretCodes.Verify(request.Code, family.OwnerCodeHash))
-            return new AccessGrant(familyId, AccessRole.Owner, family.OwnerCodeStamp, null, null, "صاحب الشجرة");
+        {
+            // An older tree doesn't know who the owner is yet: the person he picked is him.
+            if (family.OwnerPersonId is null && request.PersonId is { } picked
+                && await db.Persons.AnyAsync(p => p.Id == picked && p.FamilyId == familyId, ct))
+            {
+                family.SetOwnerPerson(picked);
+                await db.SaveChangesAsync(ct);
+            }
+            return new AccessGrant(familyId, AccessRole.Owner, family.OwnerCodeStamp, family.OwnerPersonId, null, "صاحب الشجرة");
+        }
 
         var managers = await db.BranchManagers.AsNoTracking()
             .Where(m => m.FamilyId == familyId && m.RemovedAt == null)
@@ -42,6 +52,15 @@ public class AccessService(IFamilyTreeDbContext db, IdentificationService identi
         var nodes = await db.NodesAsync(familyId, ct, includeDeleted: true);
         return new AccessGrant(familyId, AccessRole.Manager, manager.CodeStamp, manager.PersonId, manager.Id,
             Lineage.FullName(manager.PersonId, nodes));
+    }
+
+    /// <summary>"أنا فلان": he picked himself from the tree. Not verified; it only shows phones and signs his requests.</summary>
+    public async Task<AccessGrant> PickedMemberAsync(Guid familyId, Guid personId, CancellationToken ct)
+    {
+        if (!await db.Persons.AnyAsync(p => p.Id == personId && p.FamilyId == familyId, ct))
+            throw new DomainException("الاسم اللي اخترته مش في الشجرة دي.");
+        var nodes = await db.NodesAsync(familyId, ct, includeDeleted: false);
+        return new AccessGrant(familyId, AccessRole.Member, 0, personId, null, Lineage.FullName(personId, nodes));
     }
 
     /// <summary>Heads of the branches the grant's manager looks after; the page uses them to show edit buttons.</summary>

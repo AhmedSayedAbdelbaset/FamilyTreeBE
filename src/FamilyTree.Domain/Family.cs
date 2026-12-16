@@ -25,6 +25,12 @@ public class Family
     /// <summary>Bumped whenever the owner code changes, so access given with the old code stops working.</summary>
     public int OwnerCodeStamp { get; private set; }
 
+    /// <summary>
+    /// The owner's own place in the tree, so someone who picks him is asked for the code.
+    /// Set when the tree is created; for older trees, the first time the owner enters the code after picking himself.
+    /// </summary>
+    public Guid? OwnerPersonId { get; private set; }
+
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
 
     public List<Person> Members { get; private set; } = [];
@@ -40,6 +46,8 @@ public class Family
         family.SetOwnerCode(ownerCodeHash);
         return family;
     }
+
+    public void SetOwnerPerson(Guid personId) => OwnerPersonId = personId;
 
     public void SetOwnerEmail(string email) => OwnerEmail = Guard.Email(email);
 
